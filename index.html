@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ハングマン 単語当てゲーム</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  body { font-family: 'Noto Sans JP', sans-serif; }
+  .hangman-part { transition: opacity 0.3s; }
+</style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen flex flex-col items-center py-8">
+<h1 class="text-3xl font-bold mb-4 text-yellow-400">ハングマン</h1>
+
+<div class="flex gap-8 flex-wrap justify-center w-full max-w-5xl px-4">
+  <!-- 設定パネル -->
+  <div class="bg-gray-800 rounded-xl p-4 flex flex-col gap-3 w-56">
+    <div>
+      <label class="text-sm text-gray-400 block mb-1">カテゴリ</label>
+      <select id="categorySelect" class="w-full bg-gray-700 rounded px-2 py-1 text-white" aria-label="カテゴリ選択">
+        <option value="animals">動物</option>
+        <option value="countries">国</option>
+        <option value="fruits">フルーツ</option>
+        <option value="programming">プログラミング</option>
+      </select>
+    </div>
+    <div>
+      <label class="text-sm text-gray-400 block mb-1">難易度</label>
+      <select id="difficultySelect" class="w-full bg-gray-700 rounded px-2 py-1 text-white" aria-label="難易度選択">
+        <option value="easy">Easy（ヒント多め）</option>
+        <option value="medium">Medium</option>
+        <option value="hard">Hard（ヒントなし）</option>
+      </select>
+    </div>
+    <button id="newGameBtn" class="bg-yellow-500 hover:bg-yellow-400 text-black font-bold py-2 rounded transition" aria-label="新しいゲームを開始">新しいゲーム</button>
+    <div class="border-t border-gray-600 pt-3">
+      <p class="text-sm text-gray-400 mb-1">ハイスコア</p>
+      <div id="highScoreList" class="text-xs space-y-1"></div>
+    </div>
+  </div>
+
+  <!-- ゲームエリア -->
+  <div class="flex flex-col items-center gap-4">
+    <!-- SVGハングマン -->
+    <svg id="hangmanSvg" width="200" height="220" aria-label="ハングマン図" role="img">
+      <!-- 台 -->
+      <line x1="20" y1="210" x2="180" y2="210" stroke="#888" stroke-width="4"/>
+      <line x1="60" y1="210" x2="60" y2="20" stroke="#888" stroke-width="4"/>
+      <line x1="60" y1="20" x2="130" y2="20" stroke="#888" stroke-width="4"/>
+      <line x1="130" y1="20" x2="130" y2="45" stroke="#888" stroke-width="4"/>
+      <!-- 体のパーツ（間違いごとに表示） -->
+      <circle id="part-head" cx="130" cy="60" r="16" stroke="#f87171" stroke-width="3" fill="none" opacity="0"/>
+      <line id="part-body" x1="130" y1="76" x2="130" y2="140" stroke="#f87171" stroke-width="3" opacity="0"/>
+      <line id="part-left-arm" x1="130" y1="95" x2="100" y2="120" stroke="#f87171" stroke-width="3" opacity="0"/>
+      <line id="part-right-arm" x1="130" y1="95" x2="160" y2="120" stroke="#f87171" stroke-width="3" opacity="0"/>
+      <line id="part-left-leg" x1="130" y1="140" x2="100" y2="175" stroke="#f87171" stroke-width="3" opacity="0"/>
+      <line id="part-right-leg" x1="130" y1="140" x2="160" y2="175" stroke="#f87171" stroke-width="3" opacity="0"/>
+    </svg>
+
+    <!-- ライフ -->
+    <div class="flex gap-1" id="livesDisplay" aria-label="残りライフ"></div>
+
+    <!-- 単語表示 -->
+    <div id="wordDisplay" class="flex gap-2 flex-wrap justify-center text-3xl font-mono tracking-widest min-h-10"></div>
+
+    <!-- ヒント -->
+    <div id="hintArea" class="text-sm text-blue-300 h-6"></div>
+
+    <!-- スコア -->
+    <div class="flex gap-6 text-sm">
+      <span>スコア: <span id="scoreDisplay" class="text-yellow-400 font-bold">0</span></span>
+      <span>連勝: <span id="streakDisplay" class="text-green-400 font-bold">0</span></span>
+    </div>
+
+    <!-- メッセージ -->
+    <div id="gameMessage" class="text-xl font-bold h-8"></div>
+  </div>
+
+  <!-- キーボード -->
+  <div class="flex flex-col gap-2">
+    <div id="keyboard" class="grid grid-cols-7 gap-1" role="group" aria-label="アルファベットキーボード"></div>
+    <p class="text-xs text-gray-500 text-center">キーボードでも入力できます</p>
+  </div>
+</div>
+
+<script>
+const WORDS = {
+  animals: {
+    easy: ['CAT','DOG','COW','PIG','HEN'],
+    medium: ['TIGER','HORSE','EAGLE','SHARK','SNAKE'],
+    hard: ['PLATYPUS','CHAMELEON','CROCODILE','ARMADILLO','RHINOCEROS']
+  },
+  countries: {
+    easy: ['JAPAN','CHINA','INDIA','ITALY','SPAIN'],
+    medium: ['BRAZIL','FRANCE','CANADA','MEXICO','TURKEY'],
+    hard: ['ZIMBABWE','VENEZUELA','AFGHANISTAN','MOZAMBIQUE','LIECHTENSTEIN']
+  },
+  fruits: {
+    easy: ['APPLE','GRAPE','LEMON','MANGO','PEACH'],
+    medium: ['CHERRY','PAPAYA','LYCHEE','GUAVA','MELON'],
+    hard: ['PERSIMMON','CLEMENTINE','POMEGRANATE','PASSIONFRUIT','DRAGONFRUIT']
+  },
+  programming: {
+    easy: ['JAVA','RUST','RUBY','PERL','BASH'],
+    medium: ['PYTHON','KOTLIN','SWIFT','GOLANG','ELIXIR'],
+    hard: ['TYPESCRIPT','JAVASCRIPT','CLOJURE','HASKELL','ERLANG']
+  }
+};
+
+const HINTS = {
+  animals: { CAT:'ニャーと鳴く',DOG:'ワンと吠える',COW:'牛乳をくれる',PIG:'豚小屋に住む',HEN:'卵を産む鳥',TIGER:'縞模様の大型猫',HORSE:'馬車を引く',EAGLE:'空を舞う猛禽類',SHARK:'海の捕食者',SNAKE:'足のない爬虫類',PLATYPUS:'卵を産む哺乳類',CHAMELEON:'色を変えるトカゲ',CROCODILE:'巨大な爬虫類',ARMADILLO:'鎧のような皮膚',RHINOCEROS:'角のある大型動物' },
+  countries: { JAPAN:'日の丸の国',CHINA:'万里の長城',INDIA:'タージマハール',ITALY:'ピザの故郷',SPAIN:'闘牛の国',BRAZIL:'コーヒーとサッカー',FRANCE:'エッフェル塔',CANADA:'メープルリーフ',MEXICO:'タコスの国',TURKEY:'ボスポラス海峡',ZIMBABWE:'ビクトリア滝近く',VENEZUELA:'南米の国',AFGHANISTAN:'中央アジアの国',MOZAMBIQUE:'東アフリカの国',LIECHTENSTEIN:'欧州最小級の国' },
+  fruits: { APPLE:'一日一個医者いらず',GRAPE:'ワインになる果物',LEMON:'酸っぱい黄色い果物',MANGO:'南国の王様',PEACH:'柔らかい桃',CHERRY:'サクランボ',PAPAYA:'南国のフルーツ',LYCHEE:'ライチ',GUAVA:'グアバジュース',MELON:'夏の贈り物',PERSIMMON:'干し柿にも',CLEMENTINE:'小さなオレンジ系',POMEGRANATE:'ルビー色の種',PASSIONFRUIT:'パッションフルーツ',DRAGONFRUIT:'ドラゴンフルーツ' },
+  programming: { JAVA:'JVM言語の代表',RUST:'メモリ安全言語',RUBY:'Matz製スクリプト言語',PERL:'テキスト処理の達人',BASH:'Unix標準シェル',PYTHON:'インデント文法',KOTLIN:'Android推奨言語',SWIFT:'Apple製言語',GOLANG:'Googleが作った言語',ELIXIR:'関数型Erlang系',TYPESCRIPT:'型付きJavaScript',JAVASCRIPT:'ブラウザの言語',CLOJURE:'LispのJVM方言',HASKELL:'純粋関数型言語',ERLANG:'分散処理の老舗' }
+};
+
+const BODY_PARTS = ['part-head','part-body','part-left-arm','part-right-arm','part-left-leg','part-right-leg'];
+const MAX_WRONG = 6;
+
+let currentWord = '';
+let guessed = new Set();
+let wrongCount = 0;
+let score = 0;
+let streak = 0;
+let gameOver = false;
+let category = 'animals';
+let difficulty = 'easy';
+let highScores = JSON.parse(localStorage.getItem('hangman_hs') || '{}');
+
+function escText(str) { return document.createTextNode(str); }
+
+function renderHighScores() {
+  const list = document.getElementById('highScoreList');
+  list.innerHTML = '';
+  const cats = ['animals','countries','fruits','programming'];
+  cats.forEach(c => {
+    const sc = highScores[c] || 0;
+    if (sc > 0) {
+      const div = document.createElement('div');
+      div.className = 'flex justify-between';
+      const span1 = document.createElement('span');
+      span1.className = 'text-gray-300';
+      span1.textContent = c === 'animals' ? '動物' : c === 'countries' ? '国' : c === 'fruits' ? 'フルーツ' : 'プログラミング';
+      const span2 = document.createElement('span');
+      span2.className = 'text-yellow-400';
+      span2.textContent = sc;
+      div.appendChild(span1);
+      div.appendChild(span2);
+      list.appendChild(div);
+    }
+  });
+}
+
+function buildKeyboard() {
+  const kb = document.getElementById('keyboard');
+  kb.innerHTML = '';
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach(letter => {
+    const btn = document.createElement('button');
+    btn.textContent = letter;
+    btn.id = 'key-' + letter;
+    btn.className = 'w-9 h-9 rounded font-bold text-sm transition bg-gray-600 hover:bg-gray-500';
+    btn.setAttribute('aria-label', 'アルファベット ' + letter);
+    btn.addEventListener('click', () => guessLetter(letter));
+    kb.appendChild(btn);
+  });
+}
+
+function startGame() {
+  category = document.getElementById('categorySelect').value;
+  difficulty = document.getElementById('difficultySelect').value;
+  const words = WORDS[category][difficulty];
+  currentWord = words[Math.floor(Math.random() * words.length)];
+  guessed = new Set();
+  wrongCount = 0;
+  gameOver = false;
+  renderAll();
+}
+
+function renderAll() {
+  renderHangman();
+  renderWord();
+  renderKeyboard();
+  renderLives();
+  renderHint();
+  document.getElementById('gameMessage').textContent = '';
+  document.getElementById('gameMessage').className = 'text-xl font-bold h-8';
+}
+
+function renderHangman() {
+  BODY_PARTS.forEach((id, i) => {
+    document.getElementById(id).style.opacity = i < wrongCount ? '1' : '0';
+  });
+}
+
+function renderWord() {
+  const disp = document.getElementById('wordDisplay');
+  disp.innerHTML = '';
+  currentWord.split('').forEach(ch => {
+    const span = document.createElement('span');
+    span.className = 'border-b-2 border-white w-8 text-center';
+    if (guessed.has(ch)) {
+      span.textContent = ch;
+      span.className += ' text-yellow-300';
+    } else {
+      span.textContent = '_';
+    }
+    disp.appendChild(span);
+  });
+}
+
+function renderKeyboard() {
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach(letter => {
+    const btn = document.getElementById('key-' + letter);
+    if (!btn) return;
+    if (guessed.has(letter)) {
+      const isCorrect = currentWord.includes(letter);
+      btn.className = 'w-9 h-9 rounded font-bold text-sm transition ' + (isCorrect ? 'bg-green-600 text-white' : 'bg-red-800 text-gray-400');
+      btn.disabled = true;
+    } else {
+      btn.className = 'w-9 h-9 rounded font-bold text-sm transition bg-gray-600 hover:bg-gray-500';
+      btn.disabled = gameOver;
+    }
+  });
+}
+
+function renderLives() {
+  const disp = document.getElementById('livesDisplay');
+  disp.innerHTML = '';
+  for (let i = 0; i < MAX_WRONG; i++) {
+    const span = document.createElement('span');
+    span.className = 'text-xl';
+    span.setAttribute('aria-hidden', 'true');
+    span.textContent = i < wrongCount ? '💀' : '❤️';
+    disp.appendChild(span);
+  }
+}
+
+function renderHint() {
+  const ha = document.getElementById('hintArea');
+  if (difficulty === 'easy') {
+    const hint = (HINTS[category] || {})[currentWord];
+    ha.textContent = hint ? 'ヒント: ' + hint : '';
+  } else if (difficulty === 'medium' && wrongCount >= 3) {
+    const hint = (HINTS[category] || {})[currentWord];
+    ha.textContent = hint ? 'ヒント（3回ミス後）: ' + hint : '';
+  } else {
+    ha.textContent = '';
+  }
+}
+
+function guessLetter(letter) {
+  if (gameOver || guessed.has(letter)) return;
+  guessed.add(letter);
+  if (!currentWord.includes(letter)) {
+    wrongCount++;
+  }
+  renderAll();
+  checkGameEnd();
+}
+
+function checkGameEnd() {
+  const won = currentWord.split('').every(ch => guessed.has(ch));
+  const lost = wrongCount >= MAX_WRONG;
+  if (won) {
+    gameOver = true;
+    const pts = (MAX_WRONG - wrongCount) * 10 + (difficulty === 'easy' ? 10 : difficulty === 'medium' ? 20 : 30);
+    score += pts;
+    streak++;
+    document.getElementById('scoreDisplay').textContent = score;
+    document.getElementById('streakDisplay').textContent = streak;
+    if (!highScores[category] || score > highScores[category]) {
+      highScores[category] = score;
+      localStorage.setItem('hangman_hs', JSON.stringify(highScores));
+    }
+    const msg = document.getElementById('gameMessage');
+    msg.textContent = '正解！ ✨ +' + pts + 'pts';
+    msg.className = 'text-xl font-bold h-8 text-green-400';
+    renderHighScores();
+  } else if (lost) {
+    gameOver = true;
+    streak = 0;
+    document.getElementById('streakDisplay').textContent = streak;
+    // 正解を表示
+    renderWord(); // 全文字表示のため
+    const disp = document.getElementById('wordDisplay');
+    disp.innerHTML = '';
+    currentWord.split('').forEach(ch => {
+      const span = document.createElement('span');
+      span.className = 'border-b-2 border-red-400 w-8 text-center text-red-300';
+      span.textContent = ch;
+      disp.appendChild(span);
+    });
+    const msg = document.getElementById('gameMessage');
+    msg.textContent = 'ゲームオーバー... 正解は上記';
+    msg.className = 'text-xl font-bold h-8 text-red-400';
+  }
+}
+
+document.addEventListener('keydown', e => {
+  const letter = e.key.toUpperCase();
+  if (/^[A-Z]$/.test(letter) && !gameOver) {
+    guessLetter(letter);
+  }
+});
+
+document.getElementById('newGameBtn').addEventListener('click', startGame);
+
+buildKeyboard();
+startGame();
+renderHighScores();
+</script>
+</body>
+</html>
